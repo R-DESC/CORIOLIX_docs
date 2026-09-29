@@ -36,7 +36,7 @@ cat /tmp/erddap_list.out | grep $SEARCH_TERM
 wget --no-check-certificate -O /tmp/erddap_all.out  $ERDDAP_URL/info/allDatasets/index.html
 
 includes info about datasets that failed to load \
-wget --no-check-certificate -O /tmp/erddap_status.out https://coriolix.sikuliaq.alaska.edu/erddap/status.html
+wget --no-check-certificate -O /tmp/erddap_status.out $ERDDAP_URL/status.html
 
 cat /tmp/erddap_status.out | grep "Failed To Load" \
 cat /tmp/erddap_status.out | grep $SEARCH_TERM
