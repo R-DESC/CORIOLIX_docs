@@ -50,11 +50,9 @@ install.packages(c("httr", "jsonlite", "dplyr"))
 
 ### Authentication
 
-Most CORIOLIX API endpoints require authentication. You'll need:
+Read-only requests (including GET requests to the demonstration API) are allowed anonymously by the current API permission settings. Write operations require authentication. The application enables HTTP Basic and session authentication, though access controls may vary by deployment.
 
-- A valid CORIOLIX account
-- Username and password for basic authentication
-- OR an API token (in development and coming soon)
+The current URL configuration does not expose PASETO token endpoints; references to PASETO in generated API documentation do not indicate an active token API.
 
 >[!WARNING]
 >Security Note
@@ -86,7 +84,6 @@ PASSWORD = "password"
 # Make the request
 response = requests.get(
     f"{BASE_URL}/sensor/",
-    auth=HTTPBasicAuth(USERNAME, PASSWORD),
     params={"format": "json"}
 )
 
@@ -120,7 +117,6 @@ PASSWORD <- "password"
 # Make the request
 response <- GET(
   paste0(BASE_URL, "/sensor/"),
-  authenticate(USERNAME, PASSWORD),
   query = list(format = "json")
 )
 
@@ -146,7 +142,6 @@ if (status_code(response) == 200) {
 
 ```bash
 curl -X GET "https://example-vessel.coriolix.org/api/sensor/?format=json" \
-  -u "username:password" \
   | jq '.[0]'  # Use jq to pretty-print the first sensor
 ```
 
@@ -164,8 +159,8 @@ JSON (JavaScript Object Notation) is ideal for programmatic access:
   "sensor_class": "Flowthrough",
   "parameters": [
     {
-      "short_name": "Temperature",
-      "long_name": "Temperature",
+      "short_name": "sea_water_temperature",
+      "long_name": "Sea Water Temperature",
       "units_abbrev": "degrees_C"
     }
   ]
@@ -182,9 +177,9 @@ JSON (JavaScript Object Notation) is ideal for programmatic access:
 CSV (Comma-Separated Values) is ideal for tabular data:
 
 ```csv
-timestamp,sensor_id,temperature,salinity
-2025-12-03T10:00:00Z,seatsg450712,15.2,34.5
-2025-12-03T10:01:00Z,seatsg450712,15.3,34.6
+time,sea_water_temperature,sea_water_practical_salinity
+2025-12-03T10:00:00Z,15.2,34.5
+2025-12-03T10:01:00Z,15.3,34.6
 ```
 
 **Benefits:**

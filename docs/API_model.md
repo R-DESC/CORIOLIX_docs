@@ -6,6 +6,8 @@ This guide explains how data is organized in CORIOLIX, helping users understand 
 >For API Users
 >
 >Understanding the data model will help users construct efficient API queries and interpret responses correctly.
+>
+>Read-only requests can be made without credentials on the demonstration API. Write operations require authentication; access controls may vary by deployment.
 
 ## Overview
 
@@ -121,7 +123,7 @@ Represents a specific measurement or variable collected by a sensor. A single se
 | Field | Type | Description |
 |-------|------|-------------|
 | `parameter_id` | UUID | Unique parameter identifier |
-| `short_name` | string | Abbreviated name (e.g., "SST") |
+| `short_name` | string | Parameter name used in API selection (e.g., "sea_water_temperature") |
 | `long_name` | string | Full name (e.g., "Sea Surface Temperature") |
 | `standard_name` | string | CF convention standard name |
 | `units_abbrev` | string | Units (e.g., "degC", "PSU", "m/s") |
@@ -137,7 +139,7 @@ Represents a specific measurement or variable collected by a sensor. A single se
 ```json
 {
   "parameter_id": "789e4567-e89b-12d3-a456-426614174999",
-  "short_name": "SST",
+  "short_name": "sea_water_temperature",
   "long_name": "Sea Surface Temperature",
   "standard_name": "sea_water_temperature",
   "units_abbrev": "degC",
@@ -157,7 +159,7 @@ Time-series measurements from sensors. Available in two forms:
 #### Full-Resolution Data
 Raw observations at the sensor's native sampling rate.
 
-**API Endpoint:** `/api/data/fullres/{sensor_id}/{parameter}/`
+**API Endpoint:** `/api/data/fullres/{sensor_id}/{detailed_name}/`
 
 #### Binned Data
 Time-averaged data at regular intervals (default: 60 seconds).
@@ -167,7 +169,7 @@ Time-averaged data at regular intervals (default: 60 seconds).
 **Example Binned Data:**
 ```json
 {
-  "timestamp": "2025-12-04T10:00:00Z",
+  "time": "2025-12-04T10:00:00Z",
   "seapth000000_sst": 15.234,
   "seapth000000_sst_count": 60,
   "seapth000000_sst_std": 0.012
@@ -259,7 +261,7 @@ response = requests.get(
     auth=auth,
     params={
         "sensors": "SEAPTH000000",
-        "parameters": "SST",
+        "parameters": "sea_water_temperature",
         "date_after": "2025-12-03T00:00:00Z",
         "format": "json"
     }
@@ -317,10 +319,10 @@ auth = HTTPBasicAuth("username", "password")
 sensors = requests.get(
     f"{BASE_URL}/sensor/",
     auth=auth,
-    params={"sensor_type": "Temperature", "format": "json"}
+    params={"sensor_class": "Flowthrough", "format": "json"}
 ).json()
 
-print(f"Found {len(sensors)} temperature sensors")
+print(f"Found {len(sensors)} flowthrough sensors")
 
 # Step 2: Get parameters for first sensor
 sensor_id = sensors[0]['sensor_id']
@@ -361,7 +363,7 @@ Each sensor typically has its own table for full-resolution data:
 
 | Column | Description |
 |--------|-------------|
-| `timestamp` | Observation time (UTC) |
+| `time` | Observation time (UTC) |
 | `[parameter_name]` | Measured value |
 | `latitude` | Position (if available) |
 | `longitude` | Position (if available) |
@@ -372,7 +374,7 @@ Aggregated data from multiple sensors:
 
 | Column Pattern | Description |
 |----------------|-------------|
-| `timestamp` | Bin center time |
+| `time` | Bin center time |
 | `{sensor}_{parameter}` | Mean value in bin |
 | `{sensor}_{parameter}_min` | Minimum value in bin |
 | `{sensor}_{parameter}_max` | Maximum value in bin |
@@ -387,7 +389,7 @@ Aggregated data from multiple sensors:
 # Good: Request specific data
 params = {
     "sensors": "SEAPTH000000,TSG001",
-    "parameters": "Temperature,Salinity"
+    "parameters": "sea_water_temperature,sea_water_practical_salinity"
 }
 
 # Avoid: Request all data and filter locally
@@ -402,7 +404,7 @@ response = requests.get(f"{BASE_URL}/data/binned/", auth=auth, params=params)
 
 # For detailed analysis, use full-resolution
 response = requests.get(
-    f"{BASE_URL}/data/fullres/{sensor_id}/{parameter}/",
+    f"{BASE_URL}/data/fullres/{sensor_id}/{detailed_name}/",
     auth=auth,
     params=params
 )
@@ -464,8 +466,8 @@ response = requests.get(
     }
 )
 
-df = pd.read_csv(StringIO(response.text), parse_dates=['timestamp'])
-df.set_index('timestamp', inplace=True)
+df = pd.read_csv(StringIO(response.text), parse_dates=['time'])
+df.set_index('time', inplace=True)
 
 # Now you can use pandas time-series functions
 daily_mean = df.resample('D').mean()
@@ -486,7 +488,7 @@ response = requests.get(
     }
 )
 
-df = pd.read_csv(StringIO(response.text), parse_dates=['timestamp'])
+df = pd.read_csv(StringIO(response.text), parse_dates=['time'])
 # Columns will include data from all sensors in those classes
 ```
 
@@ -508,7 +510,8 @@ df = pd.read_csv(StringIO(response.text), parse_dates=['timestamp'])
 | Cruises | `GET /api/cruise/` | `GET /api/cruise/{cruise_id}/` |
 | Events | `GET /api/events/` | `GET /api/events/{event_id}/` |
 | Data (binned) | `GET /api/data/binned/` | - |
-| Data (full) | - | `GET /api/data/fullres/{sensor}/{param}/` |
+| Data (full) | - | `GET /api/data/fullres/{sensor_id}/{detailed_name}/` |
+| Data (range) | `GET /api/data/rangedata/` | - |
 | Chart Metadata | `GET /api/chart_metadata/` | `GET /api/chart_metadata/{sensor_id}/` |
 
 ### Common Query Parameters
@@ -520,5 +523,6 @@ df = pd.read_csv(StringIO(response.text), parse_dates=['timestamp'])
 | `sensor_class` | Sensors, Chart Metadata | Filter by class |
 | `date_after` | Data, Events | Start time |
 | `date_before` | Data, Events | End time |
-| `parameters` | Data | Which parameters to include |
+| `parameters` | Data | Parameter short names to include |
 | `sensors` | Data | Which sensors to include |
+| `is_primary` | Parameters, Last observations | Filter for primary parameters |

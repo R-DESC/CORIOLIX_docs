@@ -6,9 +6,9 @@ This page provides a curated guide to the most commonly used CORIOLIX API endpoi
 >Interactive API Browser
 >
 >For the complete, interactive API documentation with all parameters and the ability to test requests directly in a browser, visit the CORIOLIX instance's API browser at:
->**`https://example-vessel.coriolix.org/api/`**
+>**`https://rdesc.ceoas.oregonstate.edu/coriolix-demo/api/schema/swagger-ui/`**
 >
->The DRF (Django REST Framework) browser provides a full reference with request/response examples.
+>For another instance, use `<instance-base>/api/schema/swagger-ui/`. The schema describes the routes and parameters exposed by that deployment.
 
 ## Quick Reference
 
@@ -19,7 +19,8 @@ This page provides a curated guide to the most commonly used CORIOLIX API endpoi
 | `/api/sensor/` | List all sensors | Discover available instruments |
 | `/api/chart_metadata/` | Sensor-parameter relationships | Setup plotting/visualization |
 | `/api/data/binned/` | Time-averaged data | Retrieve data for analysis |
-| `/api/data/fullres/{sensor}/{param}/` | Raw sensor data | High-resolution time series |
+| `/api/data/fullres/{sensor_id}/{detailed_name}/` | Raw sensor data | High-resolution time series |
+| `/api/data/rangedata/` | Range data | Query a data field over a time interval |
 | `/api/parameter/` | Parameter details | Understand measurements |
 | `/api/cruise/` | Cruise information | Expedition metadata |
 | `/api/events/` | Event log | Scientific activities |
@@ -40,18 +41,18 @@ GET /api/sensor/
 
 **Common Parameters:**
 - `sensor_class` - Filter by category (Navigation, Atmospheric, Flowthrough, etc.)
-- `sensor_type` - Filter by measurement type (Temperature, Salinity, etc.)
 - `format` - Response format (`json` or `csv`)
 
 **Example:**
 ```python
-# Get all temperature sensors
+# Get flowthrough sensors
 response = requests.get(
     f"{BASE_URL}/sensor/",
-    auth=auth,
-    params={"sensor_type": "Temperature", "format": "json"}
+    params={"sensor_class": "Flowthrough", "format": "json"}
 )
 ```
+
+`sensor_type` is returned as sensor metadata, but it is not a filter on the current sensor endpoint.
 
 #### Get Chart Metadata
 ```
@@ -83,6 +84,7 @@ GET /api/parameter/
 **Common Filters:**
 - `sensor_id` - Parameters for specific sensor
 - `short_name` - Search by parameter name
+- `is_primary` - Filter by whether the parameter is primary
 
 ### 2. Data Retrieval: Getting Measurements
 
@@ -97,13 +99,14 @@ GET /api/data/binned/
 
 **Key Parameters:**
 - `sensors` - Comma-separated sensor IDs (e.g., `"TSG001,SEAPTH000000"`)
-- `parameters` - Comma-separated parameter names (e.g., `"Temperature,Salinity"`)
-- `parameters_like` - Partial match (e.g., `"temp"` matches Temperature, temp_air, etc.)
-- `sensor_like` - Partial sensor match
+- `parameters` - Comma-separated parameter short names (e.g., `"sea_water_temperature,sea_water_practical_salinity"`)
+- `parameters_like` - Partial parameter-name match
+- `sensors_like` - Partial sensor-ID match
 - `classes` - Sensor classes (e.g., `"Atmospheric,Flowthrough"`)
 - `date_after` - Start time (ISO 8601: `"2025-12-01T00:00:00Z"`)
 - `date_before` - End time
 - `bin_interval` - Averaging interval in seconds (default: 60)
+- `decfactr` - Return every Nth record to reduce the response size
 - `format` - `json` or `csv`
 - `geo` - Set to `"true"` to include lat/lon
 - `last_item` - Set to any value to get only the most recent record
@@ -118,7 +121,7 @@ response = requests.get(
     f"{BASE_URL}/data/binned/",
     auth=auth,
     params={
-        "parameters": "Temperature,Salinity",
+        "parameters": "sea_water_temperature,sea_water_practical_salinity",
         "date_after": yesterday.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "bin_interval": 300,  # 5-minute bins
         "format": "csv"
@@ -128,7 +131,7 @@ response = requests.get(
 
 #### Full-Resolution Data
 ```
-GET /api/data/fullres/{sensor_id}/{parameter}/
+GET /api/data/fullres/{sensor_id}/{detailed_name}/
 ```
 
 **Purpose:** Get raw, unaveraged sensor data
@@ -138,21 +141,31 @@ GET /api/data/fullres/{sensor_id}/{parameter}/
 **Parameters:**
 - `date_after` - Start time
 - `date_before` - End time
+- `decfactr` - Optional decimation factor; for example, `10` returns every tenth record
 - `format` - `json` or `csv`
 
 **Example:**
 ```python
-# Get raw SST data
+# Get full-resolution data; the path parameter is the parameter's detailed_name
 response = requests.get(
-    f"{BASE_URL}/data/fullres/SEAPTH000000/Temperature/",
-    auth=auth,
+    f"{BASE_URL}/data/fullres/seatsg450712/seawatertemperature_degreesc/",
     params={
-        "date_after": "2025-12-09T00:00:00Z",
-        "date_before": "2025-12-09T01:00:00Z",
-        "format": "csv"
+        "date_after": "2026-12-16T19:58:00Z",
+        "date_before": "2026-12-16T19:59:00Z",
+        "decfactr": 10,
+        "format": "json"
     }
 )
 ```
+
+The example above is the verified demonstration-server request; it returned six observations.
+
+#### Range Data
+```
+GET /api/data/rangedata/
+```
+
+**Purpose:** Query a field in a data table over a time range. Use the interactive schema for the available `table`, `field`, and time-filter options.
 
 #### Data Statistics
 ```
@@ -207,12 +220,35 @@ GET /api/last_msg/{sensor_id}/
 #### Last Observations
 ```
 GET /api/last_obs/
-GET /api/last_obs/{sensor_id}/
+GET /api/last_obs/?sensor_id=seatsg450712
 ```
 
 **Purpose:** Get the most recent processed observation from each sensor
 
 **Use When:** Building status dashboards or checking current conditions
+
+The `sensor_id` and `is_primary` query filters are available for selecting observations and primary parameters.
+
+The response is a GeoJSON `FeatureCollection`; each observation is a `Feature` with a `Point` geometry (longitude, latitude) and observation metadata/values in `properties`. For example:
+
+```json
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-123.1, 44.6]
+      },
+      "properties": {
+        "sensor_id": "seatsg450712",
+        "time": "2026-12-16T19:59:00Z"
+      }
+    }
+  ]
+}
+```
 
 ### 4. Cruise Management: Expeditions and Events
 
@@ -331,7 +367,7 @@ response = requests.get(
     f"{BASE_URL}/data/binned/",
     auth=auth,
     params={
-        "parameters": "Temperature",
+        "parameters": "sea_water_temperature",
         "date_after": yesterday.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "date_before": today.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "format": "csv"
@@ -339,7 +375,7 @@ response = requests.get(
 )
 
 # Load into pandas
-df = pd.read_csv(StringIO(response.text), parse_dates=['timestamp'])
+df = pd.read_csv(StringIO(response.text), parse_dates=['time'])
 print(df.describe())
 ```
 
@@ -392,11 +428,11 @@ while True:
     )
     
     latest = response.json()[0]
-    print(f"Timestamp: {latest['timestamp']}")
+    print(f"Timestamp: {latest['time']}")
     
     # Print all available fields
     for key, value in latest.items():
-        if key != 'timestamp' and value is not None:
+        if key != 'time' and value is not None:
             print(f"  {key}: {value}")
     
     time.sleep(300)  # Wait 5 minutes
@@ -465,10 +501,17 @@ with open(f"{cruise['cruise_name']}_events.csv", "w") as f:
 |-----------|--------|---------|
 | `sensors` | Comma-separated IDs | `TSG001,SEAPTH000000` |
 | `sensors_like` | Partial match | `TSG` |
-| `parameters` | Comma-separated names | `Temperature,Salinity` |
+| `parameters` | Parameter short names | `sea_water_temperature,sea_water_practical_salinity` |
 | `parameters_like` | Partial match | `temp` |
 | `classes` | Comma-separated classes | `Atmospheric,Flowthrough` |
-| `fields` | Exact field names | `timestamp,tsg001_sst` |
+| `fields` | Exact field names | `time,tsg001_sst` |
+| `decfactr` | Integer decimation factor | `10` |
+
+### Metadata and Observation Selection
+
+| Parameter | Applies To | Purpose |
+|-----------|------------|---------|
+| `is_primary` | Parameters, Last Observations | Filter to primary parameters |
 
 ## Response Formats
 
@@ -481,8 +524,8 @@ with open(f"{cruise['cruise_name']}_events.csv", "w") as f:
     "sensor_class": "Flowthrough",
     "parameters": [
       {
-        "short_name": "SST",
-        "long_name": "Sea Surface Temperature",
+        "short_name": "sea_water_temperature",
+        "long_name": "Sea Water Temperature",
         "units_abbrev": "degC"
       }
     ]
@@ -499,7 +542,7 @@ SEAPTH000000,SBE 38 Thermometer,Flowthrough
 
 ## Authentication
 
-All endpoints require authentication. Use HTTP Basic Authentication:
+Read-only API requests, including GET requests to the demonstration API, are allowed anonymously by the current DRF permission settings. Write operations require authentication. The application enables HTTP Basic and session authentication; deployments may apply additional access controls.
 
 ```python
 from requests.auth import HTTPBasicAuth
@@ -507,6 +550,8 @@ from requests.auth import HTTPBasicAuth
 auth = HTTPBasicAuth("your_username", "your_password")
 response = requests.get(url, auth=auth)
 ```
+
+PASETO token routes are commented out in the current URL configuration, so the PASETO references in generated schema text do not indicate an active token endpoint.
 
 ## Rate Limiting
 
@@ -522,7 +567,7 @@ Be respectful of the API:
 |-------------|---------|--------|
 | 200 | Success | Process the data |
 | 400 | Bad Request | Check parameter syntax |
-| 401 | Unauthorized | Verify credentials |
+| 401 | Unauthorized | Provide valid credentials when the operation requires authentication |
 | 404 | Not Found | Check endpoint URL and resource ID |
 | 500 | Server Error | Contact support if persistent |
 
@@ -536,7 +581,7 @@ For the most up-to-date endpoint documentation with:
 
 Visit your CORIOLIX instance's API browser:
 
-**`https://your-vessel.coriolix.org/api/`**
+**`https://your-vessel.coriolix.org/api/schema/swagger-ui/`**
 
 The DRF interface allows you to:
 1. Browse all available endpoints
